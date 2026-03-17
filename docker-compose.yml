@@ -1,0 +1,68 @@
+services:
+  control-plane:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+    command: uvicorn app.main:control_app --host 0.0.0.0 --port 8000
+    networks: [cc-net]
+
+  attestation-service:
+    build: .
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./data:/app/data
+    command: uvicorn app.main:attest_app --host 0.0.0.0 --port 8001
+    networks: [cc-net]
+
+  policy-engine:
+    image: openpolicyagent/opa:0.61.0
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./policies:/policies
+    command: run --server /policies/policy.rego
+    networks: [cc-net]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8181/v1/status"]
+      interval: 2s
+      retries: 10
+
+  kbs:
+    build: .
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./data:/app/data
+    command: uvicorn app.main:kbs_app --host 0.0.0.0 --port 8002
+    networks: [cc-net]
+
+  node1:
+    build: .
+    command: python -m app.node_agent node1
+    environment:
+      - KBS_URL=http://kbs:8002
+      - CONTROL_PLANE_URL=http://control-plane:8000
+    depends_on:
+      - control-plane
+      - attestation-service
+      - kbs
+    networks: [cc-net]
+
+  node2:
+    build: .
+    command: python -m app.node_agent node2
+    environment:
+      - KBS_URL=http://kbs:8002
+      - CONTROL_PLANE_URL=http://control-plane:8000
+    depends_on:
+      - control-plane
+      - attestation-service
+      - kbs
+    networks: [cc-net]
+
+networks:
+  cc-net:
+    driver: bridge
